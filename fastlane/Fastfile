@@ -153,7 +153,7 @@ platform :ios do
       distribute_external: true,
       groups: TESTFLIGHT_GROUPS,
       notify_external_testers: false,
-      changelog: "Adds Apple-approved Critical Alerts for fresh sensor glucose readings below 60 mg/dL. Enable Critical Alerts in Alert Management and use the isolated test alert. Preserves Loop 3.14.13 and Apple Watch support.",
+      changelog: "Adds a continuous urgent-low alarm for fresh sensor readings below 60 mg/dL. Stop from Home, Alert Management or the notification; after Stop, a new low can restart it after five minutes. Recovery alone does not stop it. Includes a separate continuous test. Keep media volume audible; system interruptions and app termination can stop audio. Glucose storage and insulin dosing are unchanged.",
     )
   end
 
