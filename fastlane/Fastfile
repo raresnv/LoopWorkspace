@@ -129,7 +129,7 @@ platform :ios do
       buildlog_path: 'buildlog'
     )
 
-    sh("python3", "Loop/Scripts/verify-critical-alerts-ipa.py", "Loop.ipa", "com.#{TEAMID}.loopkit.Loop")
+    sh("python3", "#{GITHUB_WORKSPACE}/Loop/Scripts/verify-critical-alerts-ipa.py", "#{GITHUB_WORKSPACE}/Loop.ipa", "com.#{TEAMID}.loopkit.Loop")
 
     copy_artifacts(
       target_path: "artifacts",
