@@ -21,7 +21,7 @@ FASTLANE_ISSUER_ID = ENV["FASTLANE_ISSUER_ID"]
 FASTLANE_KEY = ENV["FASTLANE_KEY"]
 DEVICE_NAME = ENV["DEVICE_NAME"]
 DEVICE_ID = ENV["DEVICE_ID"]
-MIN_BUILD_NUMBER = (ENV["MIN_BUILD_NUMBER"] || "58").to_i
+MIN_BUILD_NUMBER = (ENV["MIN_BUILD_NUMBER"] || "64").to_i
 TESTFLIGHT_GROUPS = (ENV["TESTFLIGHT_GROUPS"] || "External Testers").split(",").map(&:strip)
 ENV["FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT"] = "120"
 
@@ -139,6 +139,7 @@ platform :ios do
 
   desc "Push to TestFlight"
   lane :release do
+    internal_only = ENV["TESTFLIGHT_INTERNAL_ONLY"] == "true"
     api_key = app_store_connect_api_key(
       key_id: "#{FASTLANE_KEY_ID}",
       issuer_id: "#{FASTLANE_ISSUER_ID}",
@@ -150,10 +151,11 @@ platform :ios do
       skip_submission: false,
       ipa: "Loop.ipa",
       skip_waiting_for_build_processing: false,
-      distribute_external: true,
-      groups: TESTFLIGHT_GROUPS,
+      distribute_external: !internal_only,
+      groups: internal_only ? nil : TESTFLIGHT_GROUPS,
+      submit_beta_review: !internal_only,
       notify_external_testers: false,
-      changelog: "Adds Apple-approved Critical Alerts for fresh sensor glucose readings below 60 mg/dL. Enable Critical Alerts in Alert Management and use the isolated test alert. Preserves Loop 3.14.13 and Apple Watch support.",
+      changelog: "Fixes the black-screen startup freeze caused by repeated Home-screen alarm-banner layout updates. Adds a native startup regression check before release. Urgent-low alarms and the continuous test request maximum media volume, verify the observed output volume, and restore the previous volume on Stop or Mute. Playback is monitored and retried after audio-session loss. Stop cancels queued retries. If the volume request is not applied, an on-screen warning explains how to raise volume manually. Critical Alerts, the below-60 trigger and five-minute acknowledgement pause are preserved. Glucose storage and insulin dosing are unchanged.",
     )
   end
 

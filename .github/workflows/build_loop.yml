@@ -1,7 +1,28 @@
 name: 4. Build Loop
-run-name: Build Loop (${{ github.ref_name }})
+run-name: ${{ inputs.existing_build_number != '' && format('Check Loop TestFlight {0} ({1})', inputs.existing_app_version, inputs.existing_build_number) || format('Build Loop ({0})', github.ref_name) }}
 on:
   workflow_dispatch:
+    inputs:
+      internal_only:
+        description: 'Release for existing internal testers without submitting external beta review'
+        type: boolean
+        required: false
+        default: false
+      startup_probe:
+        description: 'Run native UIKit alarm startup regression without building the medical app'
+        type: boolean
+        required: false
+        default: false
+      existing_build_number:
+        description: 'Read-only TestFlight access check for an already uploaded build; leave empty to build normally'
+        type: string
+        required: false
+        default: ''
+      existing_app_version:
+        description: 'Version of the existing build to check'
+        type: string
+        required: false
+        default: '3.14.15'
   schedule:
     # Check for updates every Sunday
     #   Later logic builds if there are updates or if it is the 2nd Sunday of the month
@@ -15,8 +36,42 @@ env:
   FASTLANE_SKIP_UPDATE_CHECK: true
 
 jobs:
+  probe_alarm_startup:
+    name: Native UIKit alarm startup regression
+    timeout-minutes: 15
+    if: ${{ inputs.existing_build_number == '' }}
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Checkout only the Loop source
+        run: git submodule update --init Loop
+      - name: Reproduce actual alarm header code in an isolated simulator app
+        run: bash Loop/Scripts/probe-urgent-startup.sh
+
+  check_existing_testflight:
+    name: Verify existing internal TestFlight access
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.existing_build_number != '' }}
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install API client dependencies
+        run: bundle install
+      - name: Read build readiness and existing internal-group access
+        run: bundle exec ruby Scripts/check_testflight_internal.rb
+        env:
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+          TARGET_APP_VERSION: ${{ inputs.existing_app_version }}
+          TARGET_BUILD_NUMBER: ${{ inputs.existing_build_number }}
+
   # use a single runner for these sequential steps
   check_status:
+    if: ${{ inputs.existing_build_number == '' && inputs.startup_probe != true }}
     runs-on: ubuntu-26.04
     name: Check status to decide whether to build
     permissions:
@@ -190,7 +245,7 @@ jobs:
   # Builds Loop
   build:
     name: Build
-    needs: [check_certs, check_status]
+    needs: [check_certs, check_status, probe_alarm_startup]
     runs-on: xcode-27
     permissions:
       contents: write
@@ -273,16 +328,41 @@ jobs:
           FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
 
+      - name: Read signed release metadata
+        if: inputs.internal_only == true
+        run: |
+          python3 - <<'PYINFO'
+          import os, plistlib, re, zipfile
+          with zipfile.ZipFile("Loop.ipa") as archive:
+              paths = [name for name in archive.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info.plist", name)]
+              assert len(paths) == 1, "Expected one main app Info.plist"
+              info = plistlib.loads(archive.read(paths[0]))
+          version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
+          assert re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", version)
+          assert re.fullmatch(r"[0-9]+", build)
+          with open(os.environ["GITHUB_ENV"], "a") as output:
+              output.write(f"TARGET_APP_VERSION={version}\nTARGET_BUILD_NUMBER={build}\n")
+          PYINFO
+
       # Upload to TestFlight
       - name: Fastlane upload to TestFlight
         run: bundle exec fastlane release
         env:
+          TESTFLIGHT_INTERNAL_ONLY: ${{ inputs.internal_only }}
           TEAMID: ${{ secrets.TEAMID }}
           GH_PAT: ${{ secrets.GH_PAT }}
           FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
           FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
           FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+
+      - name: Verify the released build is available to existing internal testers
+        if: inputs.internal_only == true
+        run: bundle exec ruby Scripts/check_testflight_internal.rb
+        env:
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
 
       # Upload Build artifacts
       - name: Upload build log, IPA and Symbol artifacts
