@@ -153,7 +153,7 @@ platform :ios do
       distribute_external: true,
       groups: TESTFLIGHT_GROUPS,
       notify_external_testers: false,
-      changelog: "Adds a continuous urgent-low alarm for fresh sensor readings below 60 mg/dL. Stop from Home, Alert Management or the notification; after Stop, a new low can restart it after five minutes. Recovery alone does not stop it. Includes a separate continuous test. Keep media volume audible; system interruptions and app termination can stop audio. Glucose storage and insulin dosing are unchanged.",
+      changelog: "Urgent-low alarms and the continuous test now request maximum media volume, verify the observed output volume, and restore the previous volume on Stop or Mute. Playback is monitored and retried after audio-session loss. Stop cancels queued retries. If the volume request is not applied, an on-screen warning explains how to raise volume manually. Critical Alerts, the below-60 trigger and five-minute acknowledgement pause are preserved. Glucose storage and insulin dosing are unchanged.",
     )
   end
 
