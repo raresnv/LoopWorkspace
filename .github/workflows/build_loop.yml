@@ -1,7 +1,18 @@
 name: 4. Build Loop
-run-name: Build Loop (${{ github.ref_name }})
+run-name: ${{ inputs.existing_build_number != '' && format('Check Loop TestFlight {0} ({1})', inputs.existing_app_version, inputs.existing_build_number) || format('Build Loop ({0})', github.ref_name) }}
 on:
   workflow_dispatch:
+    inputs:
+      existing_build_number:
+        description: 'Read-only TestFlight access check for an already uploaded build; leave empty to build normally'
+        type: string
+        required: false
+        default: ''
+      existing_app_version:
+        description: 'Version of the existing build to check'
+        type: string
+        required: false
+        default: '3.14.15'
   schedule:
     # Check for updates every Sunday
     #   Later logic builds if there are updates or if it is the 2nd Sunday of the month
@@ -15,8 +26,28 @@ env:
   FASTLANE_SKIP_UPDATE_CHECK: true
 
 jobs:
+  check_existing_testflight:
+    name: Verify existing internal TestFlight access
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.existing_build_number != '' }}
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install API client dependencies
+        run: bundle install
+      - name: Read build readiness and existing internal-group access
+        run: bundle exec ruby Scripts/check_testflight_internal.rb
+        env:
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+          TARGET_APP_VERSION: ${{ inputs.existing_app_version }}
+          TARGET_BUILD_NUMBER: ${{ inputs.existing_build_number }}
+
   # use a single runner for these sequential steps
   check_status:
+    if: ${{ inputs.existing_build_number == '' }}
     runs-on: ubuntu-26.04
     name: Check status to decide whether to build
     permissions:
