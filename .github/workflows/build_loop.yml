@@ -3,6 +3,11 @@ run-name: ${{ inputs.existing_build_number != '' && format('Check Loop TestFligh
 on:
   workflow_dispatch:
     inputs:
+      startup_probe:
+        description: 'Run native UIKit alarm startup regression without building the medical app'
+        type: boolean
+        required: false
+        default: false
       existing_build_number:
         description: 'Read-only TestFlight access check for an already uploaded build; leave empty to build normally'
         type: string
@@ -26,6 +31,19 @@ env:
   FASTLANE_SKIP_UPDATE_CHECK: true
 
 jobs:
+  probe_alarm_startup:
+    name: Native UIKit alarm startup regression
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.startup_probe == true }}
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Checkout only the Loop source
+        run: git submodule update --init Loop
+      - name: Reproduce actual alarm header code in an isolated simulator app
+        run: bash Loop/Scripts/probe-urgent-startup.sh
+
   check_existing_testflight:
     name: Verify existing internal TestFlight access
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.existing_build_number != '' }}
@@ -47,7 +65,7 @@ jobs:
 
   # use a single runner for these sequential steps
   check_status:
-    if: ${{ inputs.existing_build_number == '' }}
+    if: ${{ inputs.existing_build_number == '' && inputs.startup_probe != true }}
     runs-on: ubuntu-26.04
     name: Check status to decide whether to build
     permissions:
