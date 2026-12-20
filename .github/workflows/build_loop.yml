@@ -39,14 +39,33 @@ jobs:
   probe_alarm_startup:
     name: Native UIKit alarm startup regression
     timeout-minutes: 15
-    if: ${{ inputs.existing_build_number == '' }}
+    # Scheduled sync can advance main. Test that revision and archive the same commit.
+    # A standalone probe skips check_status and never enters signing or upload.
+    needs: check_status
+    if: >-
+      ${{ !cancelled() && inputs.existing_build_number == '' &&
+          (inputs.startup_probe == true || needs.check_status.result == 'success') }}
     runs-on: macos-15
     permissions:
       contents: read
+    outputs:
+      workspace_sha: ${{ steps.source.outputs.workspace_sha }}
     steps:
       - uses: actions/checkout@v5
-      - name: Checkout only the Loop source
-        run: git submodule update --init Loop
+        with:
+          ref: ${{ github.event_name == 'schedule' && github.ref_name || github.sha }}
+      - name: Verify the workspace pins Loop with the continuous alarm and startup fix
+        id: source
+        run: |
+          git submodule update --init Loop
+          git -C Loop merge-base --is-ancestor 0b8c50907da8c7257ad1d9bb0c4241d59ee8540a HEAD || {
+            echo "::error::Loop must include the build 65 alarm fixes. Merge the upstream Loop changes into the custom fork and update the workspace pin."
+            exit 1
+          }
+          echo "workspace_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Check alarm policy and playback in standalone verification
+        if: inputs.startup_probe == true
+        run: bash Loop/Scripts/test-critical-alerts.sh
       - name: Reproduce actual alarm header code in an isolated simulator app
         run: bash Loop/Scripts/probe-urgent-startup.sh
 
@@ -263,7 +282,14 @@ jobs:
         with:
           token: ${{ secrets.GH_PAT }}
           submodules: recursive
-          ref: ${{ env.TARGET_BRANCH }}
+          ref: ${{ needs.probe_alarm_startup.outputs.workspace_sha }}
+
+      - name: Confirm the archive uses the tested workspace and pinned Loop
+        env:
+          TESTED_SHA: ${{ needs.probe_alarm_startup.outputs.workspace_sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          test "$(git -C Loop rev-parse HEAD)" = "$(git rev-parse HEAD:Loop)"
 
       # Customize Loop: Download and apply patches
       - name: Customize Loop
