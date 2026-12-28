@@ -45,7 +45,7 @@ jobs:
     if: >-
       ${{ !cancelled() && inputs.existing_build_number == '' &&
           (inputs.startup_probe == true || needs.check_status.result == 'success') }}
-    runs-on: macos-15
+    runs-on: macos-26-intel
     permissions:
       contents: read
     outputs:
@@ -72,7 +72,7 @@ jobs:
   check_existing_testflight:
     name: Verify existing internal TestFlight access
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.existing_build_number != '' }}
-    runs-on: macos-15
+    runs-on: macos-26-intel
     permissions:
       contents: read
     steps:
@@ -265,7 +265,7 @@ jobs:
   build:
     name: Build
     needs: [check_certs, check_status, probe_alarm_startup]
-    runs-on: xcode-27
+    runs-on: macos-26-intel
     permissions:
       contents: write
     if:
@@ -275,7 +275,7 @@ jobs:
         (vars.SCHEDULED_SYNC != 'false' && needs.check_status.outputs.NEW_COMMITS == 'true' )
     steps:
       - name: Select Xcode version
-        run: "sudo xcode-select --switch /Applications/Xcode_27.1.app/Contents/Developer"
+        run: "sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer"
 
       - name: Checkout Repo for building
         uses: actions/checkout@v5
