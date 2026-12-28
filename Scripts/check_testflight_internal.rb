@@ -1,15 +1,34 @@
 # Read-only: never uploads, expires a build, changes testers or submits review.
 require "spaceship"
+require "net/http"
+require "json"
 
 app_version = ENV.fetch("TARGET_APP_VERSION")
 build_number = ENV.fetch("TARGET_BUILD_NUMBER")
 abort "Invalid app version" unless /\A\d+(?:\.\d+){1,2}\z/.match?(app_version)
 abort "Invalid build number" unless /\A\d+\z/.match?(build_number)
-Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
+token = Spaceship::ConnectAPI::Token.create(
   key_id: ENV.fetch("FASTLANE_KEY_ID"),
   issuer_id: ENV.fetch("FASTLANE_ISSUER_ID"),
   key: ENV.fetch("FASTLANE_KEY")
 )
+Spaceship::ConnectAPI.token = token
+
+# An upload may be visible before TestFlight exposes a processed build.
+uri = URI("https://api.appstoreconnect.apple.com/v1/apps/6807124662/buildUploads")
+uri.query = URI.encode_www_form("limit" => 100, "fields[buildUploads]" => "cfBundleShortVersionString,cfBundleVersion,uploadedDate,state")
+response = Net::HTTP.get_response(uri, "Authorization" => "Bearer #{token.text}")
+if response.is_a?(Net::HTTPSuccess)
+  uploads = JSON.parse(response.body).fetch("data").map { |entry| entry.fetch("attributes") }
+  matches = uploads.select { |entry| entry["cfBundleShortVersionString"] == app_version && entry["cfBundleVersion"] == build_number }
+  puts "Matching upload records: #{matches.size}"
+  matches.each do |entry|
+    puts "Apple upload #{entry["uploadedDate"]} state=#{JSON.generate(entry["state"])[0, 1800]}"
+  end
+else
+  puts "Apple upload status unavailable (HTTP #{response.code})"
+end
+
 includes = "app,buildBetaDetail,preReleaseVersion,betaAppReviewSubmission"
 builds = Spaceship::ConnectAPI::Build.all(app_id: "6807124662",
   version: app_version, includes: includes)
