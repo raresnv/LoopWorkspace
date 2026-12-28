@@ -13,6 +13,8 @@ Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
 includes = "app,buildBetaDetail,preReleaseVersion,betaAppReviewSubmission"
 builds = Spaceship::ConnectAPI::Build.all(app_id: "6807124662",
   version: app_version, includes: includes)
+latest = builds.max_by { |candidate| candidate.version.to_i }
+puts "Latest Loop #{app_version} build: #{latest.version} processing=#{latest.processing_state}" if latest
 build = builds.find { |candidate| candidate.version == build_number }
 abort "Requested uploaded build was not found" unless build
 puts "Loop #{build.app_version} (#{build.version}) id=#{build.id} processing=#{build.processing_state}"
@@ -20,7 +22,11 @@ puts "Internal=#{build.build_beta_detail&.internal_build_state}; external=#{buil
 abort "Build is not valid or is expired" unless build.processing_state == "VALID" && !build.expired
 ready = %w[READY_FOR_BETA_TESTING IN_BETA_TESTING].include?(build.build_beta_detail&.internal_build_state)
 abort "Build is not ready for internal testing" unless ready
-internal_groups = build.app.get_beta_groups.select(&:is_internal_group)
+internal_groups, external_groups = build.app.get_beta_groups.partition(&:is_internal_group)
+external_groups.select { |group| group.name == "External Testers" }.each do |group|
+  contains_build = group.fetch_builds.any? { |candidate| candidate.id == build.id }
+  puts "External group #{group.name.inspect}: contains_build=#{contains_build}"
+end
 accessible_groups = internal_groups.select do |group|
   contains_build = group.fetch_builds.any? { |candidate| candidate.id == build.id }
   puts "Internal group #{group.name.inspect}: contains_build=#{contains_build}; all_builds=#{group.has_access_to_all_builds}"
