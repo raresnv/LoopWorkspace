@@ -290,6 +290,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           test "$(git -C Loop rev-parse HEAD)" = "$(git rev-parse HEAD:Loop)"
+          test "$(git rev-parse HEAD:Loop)" = 80603c536ad64e6b8851ead48eebe508968a1f48
 
       # Customize Loop: Download and apply patches
       - name: Customize Loop
@@ -341,12 +342,17 @@ jobs:
         working-directory: Loop
         run: |
           bash Scripts/test-critical-alerts.sh
+          bash Scripts/test-linx-refresh.sh
+          bash Scripts/test-linx-reconnect-momentum.sh
           python3 Scripts/configure-critical-alerts.py enable
+          sed -i "" 's/-DCRITICAL_ALERTS_ENABLED$/-DCRITICAL_ALERTS_ENABLED -DLINX_F003_WAKE/' CriticalAlerts.xcconfig
+          grep -Fq -- '-DCRITICAL_ALERTS_ENABLED -DLINX_F003_WAKE' CriticalAlerts.xcconfig
 
       # Build signed Loop IPA file
       - name: Fastlane Build & Archive
         run: bundle exec fastlane build_loop
         env:
+          MIN_BUILD_NUMBER: "85"
           TEAMID: ${{ secrets.TEAMID }}
           GH_PAT: ${{ secrets.GH_PAT }}
           FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
@@ -354,8 +360,7 @@ jobs:
           FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
 
-      - name: Read signed release metadata
-        if: inputs.internal_only == true
+      - name: Verify Loop 85 release metadata and compiler flags
         run: |
           python3 - <<'PYINFO'
           import os, plistlib, re, zipfile
@@ -366,6 +371,17 @@ jobs:
           version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
           assert re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", version)
           assert re.fullmatch(r"[0-9]+", build)
+          assert (version, build) == ("3.14.15", "85"), (version, build)
+          from pathlib import Path
+          def verified_flags():
+              for log in Path("buildlog").rglob("*.log"):
+                  with log.open(errors="replace") as stream:
+                      for line in stream:
+                          if "-module-name Loop " in line and "LINX_F003_WAKE" in line and "CRITICAL_ALERTS_ENABLED" in line:
+                              return True
+              return False
+          assert verified_flags(), "Missing LinX or alert flags in the Loop archive compiler log"
+          print("Verified Loop 85 with LINX_F003_WAKE and CRITICAL_ALERTS_ENABLED")
           with open(os.environ["GITHUB_ENV"], "a") as output:
               output.write(f"TARGET_APP_VERSION={version}\nTARGET_BUILD_NUMBER={build}\n")
           PYINFO
@@ -382,8 +398,7 @@ jobs:
           FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
 
-      - name: Verify the released build is available to existing internal testers
-        if: inputs.internal_only == true
+      - name: Verify tester access after upload
         run: bundle exec ruby Scripts/check_testflight_internal.rb
         env:
           FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
